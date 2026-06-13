@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { CXO_SYSTEM_PROMPTS, CXO_MODELS, type CXORole } from './cxo'
+import { CXO_SYSTEM_PROMPTS, type CXORole } from './cxo'
 import { checkBudgetPreFlight, deductBudget, BudgetExhaustedError } from '@/lib/agent/budgetDeduction'
 import { callLLM } from '@/lib/agent/llm'
+import { getModelForTask } from '@/lib/agent/modelRouting'
 
 const MIN_BUDGET_USD = 0.20
 
@@ -43,7 +44,8 @@ export async function runCouncil(
 
   const reports: CXOReport[] = await Promise.all(
     subordinateRoles.map(async (role): Promise<CXOReport> => {
-      const model = CXO_MODELS[role]
+      const taskType = `cxo_${role}`
+      const model = await getModelForTask(taskType, supabase)
       const result = await callLLM({
         model,
         maxTokens: 600,
@@ -73,7 +75,7 @@ export async function runCouncil(
     `## CFO Report\n${byRole.cfo.content}`,
   ].join('\n\n')
 
-  const ceoModel = CXO_MODELS['ceo']
+  const ceoModel = await getModelForTask('cxo_ceo', supabase)
   const ceoResult = await callLLM({
     model: ceoModel,
     maxTokens: 1000,

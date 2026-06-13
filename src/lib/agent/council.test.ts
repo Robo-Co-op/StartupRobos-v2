@@ -5,6 +5,9 @@ import { BudgetExhaustedError } from '@/lib/agent/budgetDeduction'
 vi.mock('@/lib/agent/llm', () => ({
   callLLM: vi.fn(),
 }))
+vi.mock('@/lib/agent/modelRouting', () => ({
+  getModelForTask: vi.fn().mockResolvedValue('deepseek/deepseek-v4-flash'),
+}))
 
 import { runCouncil } from './council'
 

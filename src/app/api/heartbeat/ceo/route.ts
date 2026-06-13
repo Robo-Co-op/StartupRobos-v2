@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { sendReport } from '@/lib/notify'
 import { requireCronAuth } from '@/lib/auth'
 import { runHeartbeatTask } from '@/lib/agent/heartbeatRunner'
+import { getModelForTask } from '@/lib/agent/modelRouting'
 
 /** DBから取得したユーザー入力値をプロンプトに埋め込む前にサニタイズする */
 function sanitizeForPrompt(text: string, maxLen = 200): string {
@@ -56,8 +57,9 @@ For each business:
 3. Priority (High/Medium/Low)`
 
   const start = Date.now()
+  const model = await getModelForTask('ceo_review', supabase)
   const { content, costUsd } = await runHeartbeatTask(supabase, {
-    model: 'claude-opus-4-6',
+    model,
     maxTokens: 1500,
     prompt,
     systemPrompt: 'You are an experienced startup CEO. Make concise and specific decisions based on data.',

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/server'
 import { requireCronAuth } from '@/lib/auth'
 import { runHeartbeatTask } from '@/lib/agent/heartbeatRunner'
+import { getModelForTask } from '@/lib/agent/modelRouting'
 import type { TaskType } from '@/lib/agent/responseSchemas'
 
 // CXO heartbeat runs 5 parallel AI calls
@@ -79,8 +80,9 @@ export async function GET(req: NextRequest) {
     .filter(s => BUSINESS_TASKS[s.business_type])
     .map(async startup => {
       const task = BUSINESS_TASKS[startup.business_type]
+      const model = await getModelForTask(task.task_type, supabase)
       const { content, costUsd } = await runHeartbeatTask(supabase, {
-        model: 'claude-sonnet-4-6',
+        model,
         maxTokens: 800,
         prompt: task.prompt,
         systemPrompt: `You are the ${task.role} of Launchpad. Provide actionable and specific recommendations.`,
@@ -91,8 +93,9 @@ export async function GET(req: NextRequest) {
     })
 
   const crossPromises = CROSS_CXO_TASKS.map(async task => {
+    const model = await getModelForTask(task.task_type, supabase)
     const { content, costUsd } = await runHeartbeatTask(supabase, {
-      model: 'claude-sonnet-4-6',
+      model,
       maxTokens: 800,
       prompt: task.prompt,
       systemPrompt: `You are the ${task.role} of Launchpad. Provide actionable and specific recommendations.`,
