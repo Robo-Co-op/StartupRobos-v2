@@ -5,10 +5,10 @@ const mockCallAnthropic = vi.fn<() => Promise<LLMResult>>()
 const mockCallOpenRouter = vi.fn<() => Promise<LLMResult>>()
 
 vi.mock('./anthropicProvider', () => ({
-  callAnthropic: (...args: unknown[]) => mockCallAnthropic(...args),
+  callAnthropic: (...args: unknown[]) => mockCallAnthropic(...(args as [])),
 }))
 vi.mock('./openrouterProvider', () => ({
-  callOpenRouter: (...args: unknown[]) => mockCallOpenRouter(...args),
+  callOpenRouter: (...args: unknown[]) => mockCallOpenRouter(...(args as [])),
 }))
 
 import { callLLM } from './index'

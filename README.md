@@ -19,7 +19,18 @@ Done. The AI picks businesses, sets up infra, and starts building.
 
 ## What happens next
 
-Claude Code opens and asks what languages you speak. The CEO (Opus) picks 3 starter businesses. CxO agents (Sonnet) build and run them. You check in when you want.
+Claude Code opens and asks what languages you speak. The CEO picks 3 starter businesses. CxO agents build and run them. You check in when you want.
+
+### V2: Open Model Architecture
+
+V2 uses open-weight models via [OpenRouter](https://openrouter.ai) instead of Anthropic APIs, reducing cost from ~$3/person/month to ~$0.1-0.5/person/month (10-30x cheaper).
+
+| Tier | Tasks | Default Model |
+|------|-------|---------------|
+| High | CEO strategy, pivot decisions | Kimi K2.6 |
+| Low | CxO execution, research, ops | DeepSeek V4 Flash |
+
+Models are automatically optimized weekly — a cron job evaluates candidates against a golden task set and selects the cheapest model that passes quality gates. See `/dashboard/models` for selection history.
 
 ### Default businesses (all $0 to start)
 
@@ -36,9 +47,10 @@ New business types can be added by the CEO agent or proposed by you. They live u
 ## Requirements
 
 - [Claude Code](https://claude.ai/download) (`npm i -g @anthropic-ai/claude-code`)
-- Anthropic API key ([console.anthropic.com](https://console.anthropic.com/))
+- OpenRouter API key ([openrouter.ai](https://openrouter.ai/keys)) — primary LLM provider
 - GitHub account
 - Free tier works for: Supabase, Vercel, Gumroad
+- Optional: Anthropic API key (fallback only)
 
 ---
 
@@ -57,7 +69,7 @@ The init script (`bash scripts/init-operator.sh`) walks you through these, or do
 
 ```bash
 cp .env.example .env.local
-# Fill in Supabase keys + Anthropic API key
+# Fill in Supabase keys + OpenRouter API key
 # Generate secrets: openssl rand -hex 32
 ```
 
@@ -75,16 +87,14 @@ Daily heartbeats (Vercel Cron) keep agents running even when you're offline. Rep
 
 ## Budget
 
-Costs depend on usage and model mix. A typical 3-business setup runs on a modest monthly API budget.
+V2 runs on open-weight models via OpenRouter. A typical 3-business setup costs ~$0.1-0.5/person/month.
 
-| Role | Model | Notes |
-|------|-------|-------|
-| Coordinator (main) | Sonnet | Always-on, low cost |
-| CEO (strategy) | Opus | Called sparingly |
-| CXOs (execution) | Sonnet | Bulk of token usage |
-| Research | Haiku | Cheapest model |
+| Tier | Default Model | Pricing (per MTok) |
+|------|---------------|-------------------|
+| High (CEO, pivots) | Kimi K2.6 | ~$0.20 in / $0.60 out |
+| Low (CxOs, research) | DeepSeek V4 Flash | ~$0.10 in / $0.20 out |
 
-With prompt caching enabled (configured in `.claude/` + `src/lib/agent/`), expect ~40% lower effective cost.
+Models are selected by the weekly optimizer — no manual tuning needed. The Anthropic code path remains as infrastructure fallback but is not used by default.
 
 ---
 
