@@ -1,19 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CXO_SYSTEM_PROMPTS, CXO_MODELS, type CXORole } from './cxo'
-import { extractText } from '@/lib/agent/responseSchemas'
 import { checkBudgetPreFlight, deductBudget, BudgetExhaustedError } from '@/lib/agent/budgetDeduction'
-import { calcCost } from '@/lib/agent/costs'
-import { anthropic } from './anthropicClient'
+import { callLLM } from '@/lib/agent/llm'
 
-/**
- * CXO 5役 + CEO の上限コスト見積もり:
- *   Sonnet 4役 × (600 input + 600 output tokens) × $3/$15/M ≈ $0.01 × 4 = $0.04
- *   Opus CEO: 2000 input × $15/M + 1000 output × $75/M ≈ $0.03 + $0.08 = $0.11
- *   合計上限 ≈ $0.15
- * バッファ込みで $0.20 を最低予算として設定。
- * 注意: checkBudgetPreFlight 後に API 呼び出しが発生するため、concurrent リクエストでは
- * 実際のコストが MIN_BUDGET_USD を超える可能性がある。deductBudget の RPC が TOCTOU を防ぐ。
- */
 const MIN_BUDGET_USD = 0.20
 
 export interface CouncilResult {
@@ -33,6 +22,7 @@ interface CXOReport {
   costUsd: number
   tokensIn: number
   tokensOut: number
+  model: string
 }
 
 
@@ -44,7 +34,6 @@ export async function runCouncil(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any, any, any>
 ): Promise<CouncilResult> {
-  // Atomic budget check via RPC
   await checkBudgetPreFlight(supabase, userId, MIN_BUDGET_USD)
 
   const userMessage = `## Startup Context\n${startupContext}\n\n## Agenda\n${agenda}`
@@ -55,15 +44,20 @@ export async function runCouncil(
   const reports: CXOReport[] = await Promise.all(
     subordinateRoles.map(async (role): Promise<CXOReport> => {
       const model = CXO_MODELS[role]
-      const response = await anthropic.messages.create({
+      const result = await callLLM({
         model,
-        max_tokens: 600,
+        maxTokens: 600,
         system: CXO_SYSTEM_PROMPTS[role],
-        messages: [{ role: 'user', content: userMessage }],
+        prompt: userMessage,
       })
-      const content = extractText(response)
-      const costUsd = calcCost(model, response.usage.input_tokens, response.usage.output_tokens)
-      return { role, content, costUsd, tokensIn: response.usage.input_tokens, tokensOut: response.usage.output_tokens }
+      return {
+        role,
+        content: result.text,
+        costUsd: result.costUsd,
+        tokensIn: result.tokensIn,
+        tokensOut: result.tokensOut,
+        model,
+      }
     })
   )
 
@@ -80,23 +74,21 @@ export async function runCouncil(
   ].join('\n\n')
 
   const ceoModel = CXO_MODELS['ceo']
-  const ceoResponse = await anthropic.messages.create({
+  const ceoResult = await callLLM({
     model: ceoModel,
-    max_tokens: 1000,
+    maxTokens: 1000,
     system: CXO_SYSTEM_PROMPTS['ceo'],
-    messages: [{ role: 'user', content: ceoPrompt }],
+    prompt: ceoPrompt,
   })
-  const ceoDecision = extractText(ceoResponse)
-  const ceoCostUsd = calcCost(ceoModel, ceoResponse.usage.input_tokens, ceoResponse.usage.output_tokens)
 
-  const totalCostUsd = reports.reduce((sum, r) => sum + r.costUsd, 0) + ceoCostUsd
+  const totalCostUsd = reports.reduce((sum, r) => sum + r.costUsd, 0) + ceoResult.costUsd
 
   // Batch insert execution logs
   await supabase.from('agent_runs').insert([
     ...reports.map(r => ({
       user_id: userId,
       startup_id: startupId,
-      model: CXO_MODELS[r.role],
+      model: r.model,
       tokens_input: r.tokensIn,
       tokens_output: r.tokensOut,
       cost_usd: r.costUsd,
@@ -106,14 +98,13 @@ export async function runCouncil(
       user_id: userId,
       startup_id: startupId,
       model: ceoModel,
-      tokens_input: ceoResponse.usage.input_tokens,
-      tokens_output: ceoResponse.usage.output_tokens,
-      cost_usd: ceoCostUsd,
+      tokens_input: ceoResult.tokensIn,
+      tokens_output: ceoResult.tokensOut,
+      cost_usd: ceoResult.costUsd,
       task_type: 'cxo_ceo',
     },
   ])
 
-  // アトミックに予算控除（TOCTOU 競合を排除）
   const deduction = await deductBudget(supabase, userId, totalCostUsd)
   if (!deduction.ok) throw new BudgetExhaustedError('Token budget exhausted (concurrent deduction exceeded limit)')
 
@@ -128,7 +119,7 @@ export async function runCouncil(
       cmo_report: byRole.cmo.content,
       coo_report: byRole.coo.content,
       cfo_report: byRole.cfo.content,
-      ceo_decision: ceoDecision,
+      ceo_decision: ceoResult.text,
       total_cost_usd: totalCostUsd,
     })
     .select('id')
@@ -140,7 +131,7 @@ export async function runCouncil(
     cmoReport: byRole.cmo.content,
     cooReport: byRole.coo.content,
     cfoReport: byRole.cfo.content,
-    ceoDecision,
+    ceoDecision: ceoResult.text,
     totalCostUsd,
     budgetRemaining: deduction.remaining ?? 0,
   }

@@ -1,21 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { checkBudgetPreFlight, deductBudget, BudgetExhaustedError } from '@/lib/agent/budgetDeduction'
-import { calcCost, type ModelName } from '@/lib/agent/costs'
 import {
-  extractText,
   parseAgentResponse,
   RESPONSE_SCHEMAS,
   type TaskType,
 } from './responseSchemas'
-import { anthropic } from './anthropicClient'
-
-export type { ModelName }
+import { callLLM } from '@/lib/agent/llm'
 
 export interface AgentConfig {
   userId: string
   startupId: string
   taskType: TaskType
-  model?: ModelName
+  model?: string
   maxTokens?: number
 }
 
@@ -33,33 +29,24 @@ export async function runAgent(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseServiceClient: SupabaseClient<any, any, any>
 ): Promise<AgentResult> {
-  // Use sonnet for pivot_decision, haiku for others
-  const model: ModelName = config.model ?? (
+  const model = config.model ?? (
     config.taskType === 'pivot_decision' ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001'
   )
   const maxTokens = config.maxTokens ?? 1000
 
   // Atomic budget check via RPC (avoids read-modify-write race)
-  // minUsd=0 (default): allow execution until budget is fully exhausted.
-  // council.ts uses MIN_BUDGET_USD=0.10 to reserve a buffer for the full CXO round.
   await checkBudgetPreFlight(supabaseServiceClient, config.userId)
 
-  // Execute agent
-  const response = await anthropic.messages.create({
+  const result = await callLLM({
     model,
-    max_tokens: maxTokens,
-    messages: [{ role: 'user', content: prompt }],
+    maxTokens,
+    prompt,
     system: getSystemPrompt(config.taskType),
   })
 
-  const tokensIn = response.usage.input_tokens
-  const tokensOut = response.usage.output_tokens
-  const costUsd = calcCost(model, tokensIn, tokensOut)
-
   // Parse and validate structured response
-  const rawContent = extractText(response)
   const schema = RESPONSE_SCHEMAS[config.taskType]
-  const { parsed, error: parseError } = parseAgentResponse(rawContent, schema)
+  const { parsed, error: parseError } = parseAgentResponse(result.text, schema)
 
   if (parseError) {
     console.warn(`[harness] Structured parse failed for ${config.taskType}: ${parseError}`)
@@ -70,22 +57,22 @@ export async function runAgent(
     user_id: config.userId,
     startup_id: config.startupId,
     model,
-    tokens_input: tokensIn,
-    tokens_output: tokensOut,
-    cost_usd: costUsd,
+    tokens_input: result.tokensIn,
+    tokens_output: result.tokensOut,
+    cost_usd: result.costUsd,
     task_type: config.taskType,
-    result: parsed ? JSON.stringify(parsed) : rawContent,
+    result: parsed ? JSON.stringify(parsed) : result.text,
   })
 
   // アトミックに予算控除（TOCTOU 競合を排除）
-  const deduction = await deductBudget(supabaseServiceClient, config.userId, costUsd)
+  const deduction = await deductBudget(supabaseServiceClient, config.userId, result.costUsd)
   if (!deduction.ok) throw new BudgetExhaustedError('Token budget exhausted (concurrent deduction failed)')
 
   return {
-    content: rawContent,
+    content: result.text,
     structured: parsed as Record<string, unknown> | null,
-    tokensUsed: { input: tokensIn, output: tokensOut },
-    costUsd,
+    tokensUsed: { input: result.tokensIn, output: result.tokensOut },
+    costUsd: result.costUsd,
     budgetRemaining: deduction.remaining ?? 0,
   }
 }

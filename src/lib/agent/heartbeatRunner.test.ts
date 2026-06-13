@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { LLMResult } from '@/lib/agent/llm'
 
-// Mock anthropicClient module — vi.hoisted so the variable is available in the hoisted vi.mock factory
-const { mockCreate } = vi.hoisted(() => ({ mockCreate: vi.fn() }))
-vi.mock('@/lib/agent/anthropicClient', () => ({
-  anthropic: { messages: { create: mockCreate } },
+const { mockCallLLM } = vi.hoisted(() => ({ mockCallLLM: vi.fn() }))
+vi.mock('@/lib/agent/llm', () => ({
+  callLLM: mockCallLLM,
 }))
 
 import { runHeartbeatTask, type HeartbeatTaskInput } from './heartbeatRunner'
@@ -17,11 +17,8 @@ function makeSupabase(): SupabaseClient {
   } as unknown as SupabaseClient
 }
 
-function makeAnthropicResponse(text: string, inputTokens = 100, outputTokens = 50) {
-  return {
-    content: [{ type: 'text', text }],
-    usage: { input_tokens: inputTokens, output_tokens: outputTokens },
-  }
+function makeLLMResult(text: string, tokensIn = 100, tokensOut = 50, costUsd = 0.001): LLMResult {
+  return { text, tokensIn, tokensOut, costUsd, provider: 'anthropic' }
 }
 
 describe('runHeartbeatTask', () => {
@@ -38,22 +35,22 @@ describe('runHeartbeatTask', () => {
     taskType: 'market_research',
   }
 
-  it('calls Anthropic with correct parameters', async () => {
-    mockCreate.mockResolvedValue(makeAnthropicResponse('result'))
+  it('callLLM に正しいパラメータを渡す', async () => {
+    mockCallLLM.mockResolvedValue(makeLLMResult('result'))
     const supabase = makeSupabase()
 
     await runHeartbeatTask(supabase, baseInput)
 
-    expect(mockCreate).toHaveBeenCalledWith({
+    expect(mockCallLLM).toHaveBeenCalledWith({
       model: 'claude-sonnet-4-6',
-      max_tokens: 800,
-      messages: [{ role: 'user', content: 'Test prompt' }],
+      maxTokens: 800,
+      prompt: 'Test prompt',
       system: 'You are a test agent.',
     })
   })
 
-  it('inserts agent_run row with correct fields', async () => {
-    mockCreate.mockResolvedValue(makeAnthropicResponse('AI output', 200, 100))
+  it('agent_runs に正しいフィールドで INSERT される', async () => {
+    mockCallLLM.mockResolvedValue(makeLLMResult('AI output', 200, 100, 0.0021))
     const supabase = makeSupabase()
 
     await runHeartbeatTask(supabase, baseInput)
@@ -67,36 +64,35 @@ describe('runHeartbeatTask', () => {
       model: 'claude-sonnet-4-6',
       tokens_input: 200,
       tokens_output: 100,
-      cost_usd: expect.any(Number),
+      cost_usd: 0.0021,
       task_type: 'market_research',
       result: 'AI output',
     })
   })
 
-  it('returns content and costUsd', async () => {
-    mockCreate.mockResolvedValue(makeAnthropicResponse('AI output', 200, 100))
+  it('content と costUsd を返す', async () => {
+    mockCallLLM.mockResolvedValue(makeLLMResult('AI output', 200, 100, 0.0021))
     const supabase = makeSupabase()
 
     const result = await runHeartbeatTask(supabase, baseInput)
 
     expect(result.content).toBe('AI output')
-    expect(result.costUsd).toBeGreaterThan(0)
-    // sonnet: (200/1M)*3 + (100/1M)*15 = 0.0006 + 0.0015 = 0.0021
     expect(result.costUsd).toBeCloseTo(0.0021, 6)
   })
 
-  it('works with opus model pricing', async () => {
-    mockCreate.mockResolvedValue(makeAnthropicResponse('CEO report', 1000, 500))
+  it('OpenRouter モデルでもそのまま動作する', async () => {
+    mockCallLLM.mockResolvedValue(makeLLMResult('open response', 200, 100, 0.00005))
     const supabase = makeSupabase()
 
     const result = await runHeartbeatTask(supabase, {
       ...baseInput,
-      model: 'claude-opus-4-6',
-      taskType: 'pivot_analysis',
+      model: 'deepseek/deepseek-v4-flash',
     })
 
-    // opus: (1000/1M)*15 + (500/1M)*75 = 0.015 + 0.0375 = 0.0525
-    expect(result.costUsd).toBeCloseTo(0.0525, 6)
-    expect(result.content).toBe('CEO report')
+    expect(result.content).toBe('open response')
+    expect(result.costUsd).toBeCloseTo(0.00005, 8)
+    expect(mockCallLLM).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'deepseek/deepseek-v4-flash' })
+    )
   })
 })
