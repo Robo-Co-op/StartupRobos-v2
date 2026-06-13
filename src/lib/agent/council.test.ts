@@ -1,13 +1,12 @@
-vi.mock('server-only', () => ({}))
 import { describe, it, expect, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { BudgetExhaustedError } from '@/lib/agent/budgetDeduction'
 
-// Mock Anthropic SDK — should not be called on pre-flight budget exhaustion
-vi.mock('@anthropic-ai/sdk', () => ({
-  default: class {
-    messages = { create: vi.fn() }
-  },
+vi.mock('@/lib/agent/llm', () => ({
+  callLLM: vi.fn(),
+}))
+vi.mock('@/lib/agent/modelRouting', () => ({
+  getModelForTask: vi.fn().mockResolvedValue('deepseek/deepseek-v4-flash'),
 }))
 
 import { runCouncil } from './council'
@@ -30,11 +29,8 @@ function makeSupabase(budgetRow: { spent_usd: number; total_usd: number } | null
 }
 
 describe('runCouncil — pre-flight budget check', () => {
-  // MIN_BUDGET_USD = 0.10 in council.ts
   it('throws BudgetExhaustedError when remaining is below MIN_BUDGET_USD', async () => {
-    // remaining = 10.0 - 9.95 = 0.05 < 0.10
     const supabase = makeSupabase({ spent_usd: 9.95, total_usd: 10.0 })
-
     await expect(
       runCouncil('user-abc', 'startup-xyz', 'context', 'agenda', supabase)
     ).rejects.toThrow(BudgetExhaustedError)
@@ -42,7 +38,6 @@ describe('runCouncil — pre-flight budget check', () => {
 
   it('throws BudgetExhaustedError when budget is fully exhausted', async () => {
     const supabase = makeSupabase({ spent_usd: 10.0, total_usd: 10.0 })
-
     await expect(
       runCouncil('user-abc', 'startup-xyz', 'context', 'agenda', supabase)
     ).rejects.toThrow(BudgetExhaustedError)
@@ -50,7 +45,6 @@ describe('runCouncil — pre-flight budget check', () => {
 
   it('throws generic Error when budget row is not found', async () => {
     const supabase = makeSupabase(null)
-
     await expect(
       runCouncil('user-abc', 'startup-xyz', 'context', 'agenda', supabase)
     ).rejects.toThrow('Budget information not found')

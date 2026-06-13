@@ -1,4 +1,5 @@
-// モデルごとのトークンコスト（USD / 100万トークン）
+// Anthropic モデルのトークンコスト（USD / 100万トークン）
+// OpenRouter モデルのコストは API レスポンスの usage.cost から直接取得するため、ここに登録不要
 export const TOKEN_COSTS = {
   'claude-haiku-4-5-20251001': { input: 1.00, output: 5.00 },
   'claude-sonnet-4-6':         { input: 3.00, output: 15.00 },
@@ -7,10 +8,6 @@ export const TOKEN_COSTS = {
 
 export type ModelName = keyof typeof TOKEN_COSTS
 
-/**
- * トークン使用量から USD コストを計算する。
- * 未知のモデル名は Error を throw する。
- */
 export function calcCost(model: string, tokensIn: number, tokensOut: number): number {
   const costs = TOKEN_COSTS[model as ModelName]
   if (!costs) throw new Error(`Unknown model: ${model}`)

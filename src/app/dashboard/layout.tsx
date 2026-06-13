@@ -17,6 +17,7 @@ import {
   InboxIcon,
   TargetIcon,
   ReloadIcon,
+  MixerHorizontalIcon,
 } from './_icons'
 
 interface NavItem {
@@ -47,6 +48,7 @@ const NAV_PLAN: NavItem[] = [
 
 const NAV_ORG: NavItem[] = [
   { href: '/dashboard/projects', label: 'Projects', icon: CubeIcon, matchPrefix: true },
+  { href: '/dashboard/models', label: 'Models', icon: MixerHorizontalIcon, matchPrefix: true },
   { href: '/dashboard/org', label: 'Org', icon: LayoutIcon },
   { href: '/dashboard/settings', label: 'Settings', icon: GearIcon, matchPrefix: true },
 ]

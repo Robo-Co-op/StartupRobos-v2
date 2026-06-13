@@ -1,13 +1,5 @@
 export type CXORole = 'ceo' | 'cto' | 'cmo' | 'coo' | 'cfo'
 
-export const CXO_MODELS = {
-  ceo: 'claude-opus-4-6',
-  cto: 'claude-sonnet-4-6',
-  cmo: 'claude-sonnet-4-6',
-  coo: 'claude-sonnet-4-6',
-  cfo: 'claude-sonnet-4-6',
-} as const
-
 export const CXO_SYSTEM_PROMPTS: Record<CXORole, string> = {
   cto: `You are the CTO of an early-stage AI-native startup. A zero-human company run entirely by AI agents.
 Given an agenda item and startup context, provide a focused technical assessment (150-200 words):
