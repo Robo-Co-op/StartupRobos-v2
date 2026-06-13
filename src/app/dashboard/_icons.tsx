@@ -34,3 +34,6 @@ export {
 
 // DollarSignIcon doesn't exist in Radix icons, alias CardStackIcon
 export { CardStackIcon as DollarSignIcon } from '@radix-ui/react-icons'
+
+// MixerHorizontalIcon for model routing page
+export { MixerHorizontalIcon } from '@radix-ui/react-icons'
