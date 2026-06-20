@@ -21,15 +21,19 @@ Done. The AI picks businesses, sets up infra, and starts building.
 
 Claude Code opens and asks what languages you speak. The CEO (Opus) picks 3 starter businesses. CxO agents (Sonnet) build and run them. You check in when you want.
 
+> **First time?** Follow the **[Setup Guide](docs/setup-guide.md)** — it walks you through everything from zero.
+
 ### Default businesses (all $0 to start)
 
 | Type | What | Revenue |
 |------|------|---------|
-| Affiliate/SEO | Multi-language review sites | Affiliate commissions |
-| Digital Products | Templates, ebooks on Gumroad | Direct sales |
-| Games + Ads | HTML5 games with AdSense | Ad revenue |
+| AI Video / Audio | Podcast production, dubbing, shorts | Service fees ($50-400/project) |
+| AI Localization | Translation, multilingual content | Per-word/project fees |
+| AI Agency / RPA | Workflow automation, AI consulting | Retainer + project fees |
+| AI Annotation | RLHF/data labeling (DataAnnotation.tech, Outlier AI) | Task-based ($15-100/hr) |
+| AI Tutoring | Native-language tutoring (italki/Preply) | Hourly fees ($15-50/hr) |
 
-New business types can be added by the CEO agent or proposed by you. They live under `businesses/` in your instance.
+Legacy types (affiliate_seo, digital_product, game_ads) remain supported. New business types can be added by the CEO agent or proposed by you. They live under `businesses/` in your instance.
 
 ---
 
